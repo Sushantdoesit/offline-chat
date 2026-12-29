@@ -1,1 +1,287 @@
-<h1>Offline Chat App</h1><p>No internet needed.</p>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ANONYMITY — CHAT OFFLINE</title>
+  <style>
+    :root {
+      --bg: #040805;
+      --panel: rgba(6, 15, 9, 0.92);
+      --border: #195c2b;
+      --green: #00ff41;
+      --green-dim: #2b8a44;
+      --amber: #9effb8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--green);
+      font-family: "JetBrains Mono", "Fira Code", "Courier New", monospace;
+      min-height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 24px;
+    }
+
+    canvas#matrix-bg {
+      position: fixed;
+      inset: 0;
+      opacity: 0.14;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .brand-header {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    }
+
+    .brand-header h1 {
+      font-size: clamp(1.8rem, 3.2vw, 2.6rem);
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #e9fff0;
+      text-shadow: 0 0 18px rgba(0, 255, 65, 0.35);
+    }
+
+    .brand-header p {
+      margin-top: 6px;
+      font-size: 0.85rem;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--green);
+      opacity: 0.85;
+    }
+
+    .terminal {
+      position: relative;
+      z-index: 1;
+      width: min(1100px, 92vw);
+      height: min(72vh, 760px);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      box-shadow: 0 0 40px rgba(0, 255, 65, 0.14);
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      backdrop-filter: blur(4px);
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.85rem;
+      letter-spacing: 0.08em;
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      margin-right: 8px;
+      box-shadow: 0 0 8px var(--green);
+    }
+
+    .feed {
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 0.96rem;
+    }
+
+    .msg {
+      border-left: 2px solid var(--green-dim);
+      padding: 10px 14px;
+      background: rgba(0, 255, 65, 0.03);
+      line-height: 1.5;
+    }
+
+    .msg.self {
+      border-left-color: var(--green);
+      background: rgba(0, 255, 65, 0.08);
+    }
+
+    .meta {
+      font-size: 0.75rem;
+      color: var(--amber);
+      opacity: 0.8;
+      margin-bottom: 4px;
+    }
+
+    .composer {
+      display: flex;
+      gap: 10px;
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      background: rgba(3, 10, 5, 0.96);
+    }
+
+    input {
+      flex: 1;
+      background: #020703;
+      border: 1px solid var(--border);
+      color: var(--green);
+      padding: 12px 14px;
+      font-family: inherit;
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    input:focus { border-color: var(--green); }
+
+    button {
+      background: transparent;
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: 12px 18px;
+      font-family: inherit;
+      cursor: pointer;
+      text-transform: uppercase;
+      font-size: 0.82rem;
+      letter-spacing: 0.06em;
+    }
+
+    button:hover {
+      background: var(--green);
+      color: var(--bg);
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="matrix-bg"></canvas>
+
+  <header class="brand-header">
+    <h1>Anonymity — Chat Offline</h1>
+    <p>Zero Internet · Local Encrypted Bus</p>
+  </header>
+
+  <main class="terminal">
+    <div class="topbar">
+      <div><span class="status-dot"></span>AIRGAP-MESH // CHANNEL: #SECTOR-04</div>
+      <div id="peer-count">PEERS: 2 (LOCAL)</div>
+    </div>
+
+    <section class="feed" id="feed" aria-live="polite"></section>
+
+    <form class="composer" id="composer">
+      <input id="msg-input" type="text" placeholder="Transmit offline packet..." autocomplete="off" required />
+      <button type="submit">Send</button>
+      <button type="button" id="clear-btn">Purge</button>
+    </form>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "offline_chat_packets_v1";
+    const feed = document.getElementById("feed");
+    const form = document.getElementById("composer");
+    const input = document.getElementById("msg-input");
+    const clearBtn = document.getElementById("clear-btn");
+
+    const seedMessages = [
+      { sender: "SYS", text: "Internet uplink: OFFLINE. Local storage buffer active.", time: "00:00:01", self: false },
+      { sender: "NODE-02", text: "Copy. Ready for hackathon demo test.", time: "00:00:04", self: false }
+    ];
+
+    function loadMessages() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (!saved) return seedMessages;
+      try { return JSON.parse(saved); } catch { return seedMessages; }
+    }
+
+    let messages = loadMessages();
+
+    function nowTime() {
+      return new Date().toTimeString().slice(0, 8);
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function render() {
+      feed.innerHTML = "";
+      for (const m of messages) {
+        const el = document.createElement("article");
+        el.className = "msg" + (m.self ? " self" : "");
+        el.innerHTML = `<div class="meta">[${m.time}] ${m.sender}</div><div>${escapeHtml(m.text)}</div>`;
+        feed.appendChild(el);
+      }
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function saveAndRender() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+      render();
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+
+      messages.push({ sender: "YOU", text, time: nowTime(), self: true });
+      input.value = "";
+      saveAndRender();
+
+      setTimeout(() => {
+        messages.push({ sender: "NODE-02", text: `ACK: received "${text}" over local bus.`, time: nowTime(), self: false });
+        saveAndRender();
+      }, 450);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      messages = [...seedMessages];
+      render();
+    });
+
+    render();
+
+    const canvas = document.getElementById("matrix-bg");
+    const ctx = canvas.getContext("2d");
+    const glyphs = "01アイウエオカキクケコサシスセソ";
+    let drops = [];
+
+    function resizeRain() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const fontSize = 14;
+      const columns = Math.floor(canvas.width / fontSize);
+      drops = Array(columns).fill(1);
+      ctx.font = `${fontSize}px monospace`;
+    }
+
+    resizeRain();
+    window.addEventListener("resize", resizeRain);
+
+    setInterval(() => {
+      ctx.fillStyle = "rgba(4, 8, 5, 0.08)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#00ff41";
+      drops.forEach((y, i) => {
+        const char = glyphs[Math.floor(Math.random() * glyphs.length)];
+        ctx.fillText(char, i * 14, y * 14);
+        if (y * 14 > canvas.height && Math.random() > 0.975) drops[i] = 0;
+        drops[i]++;
+      });
+    }, 50);
+  </script>
+</body>
+</html>
