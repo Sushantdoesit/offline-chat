@@ -175,7 +175,7 @@
   <main class="terminal">
     <div class="topbar">
       <div><span class="status-dot"></span>AIRGAP-MESH // CHANNEL: #SECTOR-04</div>
-      <div id="peer-count">PEERS: 2 (LOCAL)</div>
+      <div id="node-label">SELF: NODE-INIT</div>
     </div>
 
     <section class="feed" id="feed" aria-live="polite"></section>
@@ -188,21 +188,31 @@
   </main>
 
   <script>
-    const STORAGE_KEY = "offline_chat_packets_v1";
+    const STORAGE_KEY = "offline_chat_packets_v2";
+    const CHANNEL_NAME = "anonymity_chat_offline_bus";
+    const nodeId = "NODE-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+
     const feed = document.getElementById("feed");
     const form = document.getElementById("composer");
     const input = document.getElementById("msg-input");
     const clearBtn = document.getElementById("clear-btn");
+    const nodeLabel = document.getElementById("node-label");
+
+    nodeLabel.textContent = `SELF: ${nodeId} (SYNC: ACTIVE)`;
 
     const seedMessages = [
-      { sender: "SYS", text: "Internet uplink: OFFLINE. Local storage buffer active.", time: "00:00:01", self: false },
-      { sender: "NODE-02", text: "Copy. Ready for hackathon demo test.", time: "00:00:04", self: false }
+      { id: "seed-1", sender: "SYS", text: "Internet uplink: OFFLINE. BroadcastChannel bus ready.", time: "00:00:01" }
     ];
 
     function loadMessages() {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) return seedMessages;
-      try { return JSON.parse(saved); } catch { return seedMessages; }
+      if (!saved) return [...seedMessages];
+      try {
+        const parsed = JSON.parse(saved);
+        return Array.isArray(parsed) && parsed.length ? parsed : [...seedMessages];
+      } catch {
+        return [...seedMessages];
+      }
     }
 
     let messages = loadMessages();
@@ -212,44 +222,81 @@
     }
 
     function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      return str.replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
     }
 
     function render() {
       feed.innerHTML = "";
       for (const m of messages) {
+        const isSelf = m.sender === nodeId;
         const el = document.createElement("article");
-        el.className = "msg" + (m.self ? " self" : "");
-        el.innerHTML = `<div class="meta">[${m.time}] ${m.sender}</div><div>${escapeHtml(m.text)}</div>`;
+        el.className = "msg" + (isSelf ? " self" : "");
+        el.innerHTML = `<div class="meta">[${m.time}] ${escapeHtml(m.sender)}${isSelf ? " (YOU)" : ""}</div><div>${escapeHtml(m.text)}</div>`;
         feed.appendChild(el);
       }
       feed.scrollTop = feed.scrollHeight;
     }
 
-    function saveAndRender() {
+    function saveMessages(nextMessages) {
+      messages = nextMessages;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
-      render();
     }
+
+    function appendMessage(msg, broadcast = true) {
+      if (messages.some((existing) => existing.id === msg.id)) return;
+      saveMessages([...messages, msg]);
+      render();
+      if (broadcast && channel) {
+        channel.postMessage({ type: "NEW_MSG", payload: msg });
+      }
+    }
+
+    const channel = "BroadcastChannel" in window ? new BroadcastChannel(CHANNEL_NAME) : null;
+
+    if (channel) {
+      channel.addEventListener("message", (event) => {
+        const data = event.data;
+        if (!data) return;
+        if (data.type === "NEW_MSG" && data.payload) {
+          appendMessage(data.payload, false);
+        } else if (data.type === "PURGE") {
+          messages = loadMessages();
+          render();
+        }
+      });
+    }
+
+    // Fallback sync for browsers/modes where BroadcastChannel is restricted
+    window.addEventListener("storage", (event) => {
+      if (event.key === STORAGE_KEY) {
+        messages = loadMessages();
+        render();
+      }
+    });
 
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       const text = input.value.trim();
       if (!text) return;
 
-      messages.push({ sender: "YOU", text, time: nowTime(), self: true });
-      input.value = "";
-      saveAndRender();
+      const msg = {
+        id: `${nodeId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: nodeId,
+        text,
+        time: nowTime()
+      };
 
-      setTimeout(() => {
-        messages.push({ sender: "NODE-02", text: `ACK: received "${text}" over local bus.`, time: nowTime(), self: false });
-        saveAndRender();
-      }, 450);
+      input.value = "";
+      appendMessage(msg, true);
     });
 
     clearBtn.addEventListener("click", () => {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seedMessages));
       messages = [...seedMessages];
       render();
+      if (channel) channel.postMessage({ type: "PURGE" });
     });
 
     render();
